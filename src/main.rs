@@ -1,12 +1,24 @@
 #![no_std]
 #![no_main]
 
-use cortex_m::asm;
 use cortex_m_rt::entry;
-use panic_halt as _;
-use stm32f3xx_hal::{self as _, gpio::GpioExt, hal::digital::v2::OutputPin, pac, rcc::RccExt};
+use stm32f3xx_hal::{
+    self as _,
+    delay::Delay,
+    flash::FlashExt,
+    gpio::GpioExt,
+    hal::{blocking::delay::DelayMs, digital::v2::OutputPin},
+    pac,
+    rcc::RccExt,
+};
 
-const DEFAULT_SLEEP_DURATION: u32 = 2_000_000;
+#[cfg(debug_assertions)]
+use panic_semihosting as _;
+
+#[cfg(not(debug_assertions))]
+use panic_halt as _;
+
+const DEFAULT_SLEEP_DURATION_IN_MS: u32 = 2_000;
 
 macro_rules! debug_log {
     ($($arg:tt)*) => {{
@@ -17,17 +29,14 @@ macro_rules! debug_log {
     }};
 }
 
-fn light_led<T: OutputPin>(led: &mut T, sleep_duration: Option<u32>)
+fn light_led<T: OutputPin>(led: &mut T, delay: &mut Delay, sleep_duration: Option<u32>)
 where
     T::Error: core::fmt::Debug,
 {
-    let delay = match sleep_duration {
-        Some(sd) => sd,
-        None => DEFAULT_SLEEP_DURATION,
-    };
+    let duration = sleep_duration.unwrap_or(DEFAULT_SLEEP_DURATION_IN_MS);
 
     led.set_high().unwrap();
-    asm::delay(delay);
+    delay.delay_ms(duration);
     led.set_low().unwrap();
 }
 
@@ -36,8 +45,14 @@ fn main() -> ! {
     debug_log!("Starting firmware");
 
     let pac_peripherals = pac::Peripherals::take().unwrap();
+    let cortex_m_peripherals = cortex_m::Peripherals::take().unwrap();
 
+    let mut flash = pac_peripherals.FLASH.constrain();
     let mut rcc = pac_peripherals.RCC.constrain();
+
+    let clocks = rcc.cfgr.freeze(&mut flash.acr);
+    let mut delay = Delay::new(cortex_m_peripherals.SYST, clocks);
+
     let mut gpio_e = pac_peripherals.GPIOE.split(&mut rcc.ahb);
 
     // Initialize LEDs in clockwise order.
@@ -86,8 +101,9 @@ fn main() -> ! {
 
     debug_log!("Initialization complete");
     loop {
-        for led in leds.iter_mut() {
-            light_led(led, Some(250_000));
+        for (index, led) in leds.iter_mut().enumerate() {
+            debug_log!("Now lighting LED {}", index + 1);
+            light_led(led, &mut delay, Some(100));
         }
     }
 }
