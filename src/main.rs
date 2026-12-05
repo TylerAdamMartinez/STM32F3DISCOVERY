@@ -13,7 +13,10 @@ use stm32f3xx_hal::{
 };
 
 #[cfg(debug_assertions)]
-use panic_semihosting as _;
+use defmt_rtt as _;
+
+#[cfg(debug_assertions)]
+use panic_probe as _;
 
 #[cfg(not(debug_assertions))]
 use panic_halt as _;
@@ -24,7 +27,7 @@ macro_rules! debug_log {
     ($($arg:tt)*) => {{
         #[cfg(debug_assertions)]
         {
-            let _ = cortex_m_semihosting::hprintln!($($arg)*);
+            let _ = defmt::debug!($($arg)*);
         }
     }};
 }
